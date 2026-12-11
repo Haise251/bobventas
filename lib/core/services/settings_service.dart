@@ -24,7 +24,11 @@ class SettingsService {
   // --- Nombre del negocio (para el ticket) ---
   Future<String> getBusinessName() async =>
       await _get(AppConstants.keyBusinessName) ??
-      AppConstants.defaultBusinessName;
+          AppConstants.defaultBusinessName;
   Future<void> setBusinessName(String name) =>
       _set(AppConstants.keyBusinessName, name);
+
+  // --- IP del Servidor PC (Impresión en red local) ---
+  Future<String?> getPrinterIp() => _get('printer_ip');
+  Future<void> setPrinterIp(String ip) => _set('printer_ip', ip);
 }

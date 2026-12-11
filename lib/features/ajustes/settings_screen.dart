@@ -1,12 +1,15 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_thermal_printer/flutter_thermal_printer.dart';
+import 'package:flutter_thermal_printer/utils/printer.dart';
 
-import '../../core/services/print/print_service.dart';
-import '../../core/services/settings_service.dart';
-import '../../core/theme/app_theme.dart';
+import 'package:bob_ventas/core/services/print/print_service.dart';
+import 'package:bob_ventas/core/services/settings_service.dart';
+import 'package:bob_ventas/core/theme/app_theme.dart';
 
 /// Pantalla de ajustes:
+///  - Configuración de IP del Servidor PC para impresión en red local.
 ///  - Windows: seleccionar impresora del sistema (driver PDF 58mm) + prueba.
 ///  - Android: escanear y seleccionar impresora térmica USB (OTG) + prueba.
 ///  - Nombre del negocio usado en el ticket.
@@ -22,12 +25,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool get _isWindows => Platform.isWindows;
   bool get _isAndroid => Platform.isAndroid;
 
-  List<AppPrinterInfo> _printers = [];
+  List<Printer> _printers = [];
   String? _selectedId;
   bool _loadingPrinters = false;
 
   final TextEditingController _businessNameController =
-      TextEditingController();
+  TextEditingController();
+  final TextEditingController _printerIpController =
+  TextEditingController();
 
   @override
   void initState() {
@@ -39,18 +44,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _businessNameController.dispose();
+    _printerIpController.dispose();
     super.dispose();
   }
 
   Future<void> _loadSettings() async {
     final settings = SettingsService.instance;
     final businessName = await settings.getBusinessName();
+
+    // Leemos la IP con SettingsService
+    final printerIp = await settings.getPrinterIp();
+
     _selectedId = _isWindows
         ? await settings.getSystemPrinterName()
         : await settings.getUsbPrinterId();
+
     if (mounted) {
       setState(() {
         _businessNameController.text = businessName;
+        _printerIpController.text = printerIp ?? '192.168.101.6';
       });
     }
   }
@@ -60,7 +72,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final printers = _isWindows
           ? await PrintService.instance.listSystemPrinters()
-          : await PrintService.instance.listUsbPrinters();
+          : await ThermalUsbPrinter.instance.scanUsbPrinters();
       if (mounted) setState(() => _printers = printers);
     } catch (e) {
       if (mounted) {
@@ -74,16 +86,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _selectPrinter(AppPrinterInfo printer) async {
+  Future<void> _selectPrinter(Printer printer) async {
+    final printerId = printer.uniqueId.isNotEmpty
+        ? printer.uniqueId
+        : '${printer.vendorId ?? ''}:${printer.productId ?? ''}:${printer.name ?? ''}';
+
     if (_isWindows) {
-      await PrintService.instance.selectSystemPrinter(printer.id);
+      await PrintService.instance.selectSystemPrinter(printerId);
     } else {
-      await PrintService.instance.selectUsbPrinter(printer.id);
+      await PrintService.instance.selectUsbPrinter(printer);
     }
-    setState(() => _selectedId = printer.id);
+    setState(() => _selectedId = printerId);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Impresora seleccionada: ${printer.name}'),
+        content: Text('Impresora seleccionada: ${printer.name ?? 'Desconocida'}'),
       ));
     }
   }
@@ -115,6 +131,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _savePrinterIp() async {
+    final ip = _printerIpController.text.trim();
+    if (ip.isEmpty) return;
+
+    // Guardamos la IP con SettingsService
+    await SettingsService.instance.setPrinterIp(ip);
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('IP del Servidor PC guardada con éxito.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -125,7 +155,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _sectionTitle(Icons.print, 'Impresora'),
+          // SECCIÓN: IP DEL SERVIDOR PC
+          _sectionTitle(Icons.router, 'Servidor de Impresión (PC)'),
+          _card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Dirección IP de la PC donde corre el servidor de Python:',
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _printerIpController,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    hintText: 'Ej: 192.168.101.6',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ElevatedButton.icon(
+                  onPressed: _savePrinterIp,
+                  icon: const Icon(Icons.save),
+                  label: const Text('Guardar IP de Red'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.accent,
+                    foregroundColor: Colors.black,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          _sectionTitle(Icons.print, 'Impresora (Local / Android)'),
           _card(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -150,24 +213,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: Text(
                       _isWindows
                           ? 'No se encontraron impresoras instaladas.\n'
-                              'Instala el driver de tu impresora 58mm y vuelve a intentar.'
+                          'Instala el driver de tu impresora 58mm y vuelve a intentar.'
                           : 'No se encontró ninguna impresora USB.\n'
-                              'Conecta la impresora con el cable OTG y toca "Buscar de nuevo".\n'
-                              'Si Android pide permiso para usar el dispositivo USB, acéptalo.',
+                          'Conecta la impresora con el cable OTG y toca "Buscar de nuevo".\n'
+                          'Si Android pide permiso para usar el dispositivo USB, acéptalo.',
                       style: const TextStyle(color: Colors.white54, fontSize: 13),
                     ),
                   )
                 else
                   ..._printers.map((p) {
-                    final selected = _selectedId == p.id;
+                    final pId = p.uniqueId.isNotEmpty
+                        ? p.uniqueId
+                        : '${p.vendorId ?? ''}:${p.productId ?? ''}:${p.name ?? ''}';
+                    final selected = _selectedId == pId;
                     return ListTile(
                       leading: Icon(
                         selected ? Icons.check_circle : Icons.print,
                         color: selected ? AppTheme.accent : Colors.white54,
                       ),
-                      title: Text(p.name),
+                      title: Text(p.name ?? 'Dispositivo USB', style: const TextStyle(color: Colors.white)),
                       tileColor: selected
-                          ? AppTheme.accent.withOpacity(0.1)
+                          ? AppTheme.accent.withValues(alpha: 0.1)
                           : null,
                       onTap: () => _selectPrinter(p),
                     );
@@ -209,6 +275,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 8),
                 TextField(
                   controller: _businessNameController,
+                  style: const TextStyle(color: Colors.white),
                   decoration: const InputDecoration(
                     border: OutlineInputBorder(),
                     hintText: 'BOB BURGUER',
@@ -281,7 +348,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       decoration: BoxDecoration(
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: AppTheme.accent.withOpacity(0.2)),
+        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.2)),
       ),
       child: child,
     );

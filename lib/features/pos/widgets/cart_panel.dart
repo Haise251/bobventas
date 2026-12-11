@@ -28,7 +28,7 @@ class CartPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 80),
+      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(20),
@@ -75,10 +75,11 @@ class CartPanel extends StatelessWidget {
                           isCombo: item['isCombo'] == true);
                       return ListTile(
                         contentPadding: EdgeInsets.zero,
+                        dense: true,
                         title: Text(
                           item['name'],
                           style: const TextStyle(
-                            fontSize: 18,
+                            fontSize: 14,
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
                           ),
@@ -88,18 +89,22 @@ class CartPanel extends StatelessWidget {
                           children: [
                             Text(
                               '${item['quantity']} x ${(item['price'] as num).toStringAsFixed(2)} $currency',
-                              style: const TextStyle(fontSize: 15),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.white70,
+                              ),
                             ),
                             if (item['notes'] != null &&
                                 (item['notes'] as String).isNotEmpty)
                               Text(
                                 item['notes'],
                                 style: const TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 11,
                                   fontStyle: FontStyle.italic,
                                   color: Colors.white70,
                                 ),
                               ),
+                            const SizedBox(height: 2),
                             InkWell(
                               onTap: () => onToggleService(index),
                               child: Row(
@@ -110,7 +115,7 @@ class CartPanel extends StatelessWidget {
                                             AppConstants.comerAqui
                                         ? Icons.restaurant
                                         : Icons.takeout_dining,
-                                    size: 18,
+                                    size: 14,
                                     color: AppTheme.accent,
                                   ),
                                   const SizedBox(width: 4),
@@ -120,7 +125,7 @@ class CartPanel extends StatelessWidget {
                                         ? 'Comer aquí'
                                         : 'Para llevar',
                                     style: const TextStyle(
-                                      fontSize: 14,
+                                      fontSize: 12,
                                       color: AppTheme.accent,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -135,27 +140,37 @@ class CartPanel extends StatelessWidget {
                           children: [
                             if (item['isCombo'] != true)
                               IconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(),
                                 icon: const Icon(Icons.remove_circle_outline,
-                                    color: Colors.orangeAccent, size: 24),
+                                    color: Colors.orangeAccent, size: 20),
                                 onPressed: () => onQtyChanged(index, -1),
                               ),
                             if (item['isCombo'] != true)
+                              const SizedBox(width: 4),
+                            if (item['isCombo'] != true)
                               IconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(),
                                 icon: const Icon(Icons.add_circle_outline,
-                                    color: Colors.greenAccent, size: 24),
+                                    color: Colors.greenAccent, size: 20),
                                 onPressed: () => onQtyChanged(index, 1),
                               ),
+                            const SizedBox(width: 6),
                             Text(
                               '${((item['price'] as num) * (item['quantity'] as num)).toStringAsFixed(2)} $currency',
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 color: AppTheme.accent,
-                                fontSize: 16,
+                                fontSize: 13,
                               ),
                             ),
+                            const SizedBox(width: 4),
                             IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
                               icon: const Icon(Icons.delete,
-                                  color: Colors.redAccent, size: 24),
+                                  color: Colors.redAccent, size: 20),
                               onPressed: () => onRemove(index),
                             ),
                           ],
@@ -166,15 +181,15 @@ class CartPanel extends StatelessWidget {
                 ),
                 const Divider(thickness: 1, color: Colors.white10),
                 Container(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Column(
                     children: [
                       if (totals.bs > 0)
-                        _totalRow('TOTAL Bs.:', totals.bs, AppTheme.accent, 20),
+                        _totalRow('TOTAL Bs.:', totals.bs, AppTheme.accent, 15),
                       if (totals.usd > 0)
                         _totalRow('TOTAL COMBOS (\$):', totals.usd,
-                            Colors.greenAccent, 20),
-                      _totalRow('TOTAL:', total, AppTheme.accent, 28,
+                            Colors.greenAccent, 15),
+                      _totalRow('TOTAL:', total, AppTheme.accent, 20,
                           boldLabel: true),
                     ],
                   ),
@@ -194,8 +209,8 @@ class CartPanel extends StatelessWidget {
         const Text(
           'Carrito de Ventas',
           style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w900,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
             color: AppTheme.accent,
           ),
         ),
@@ -216,7 +231,7 @@ class CartPanel extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            fontSize: boldLabel ? 24 : 16,
+            fontSize: boldLabel ? 18 : 14,
             fontWeight: FontWeight.w900,
             color: Colors.white,
           ),

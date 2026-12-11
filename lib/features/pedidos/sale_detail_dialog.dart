@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
 
-import '../../core/constants/app_constants.dart';
-import '../../core/services/database_helper.dart';
-import '../../core/services/print/print_service.dart';
-import '../../core/theme/app_theme.dart';
-import '../../core/utils/formatters.dart';
+import 'package:bob_ventas/core/constants/app_constants.dart';
+import 'package:bob_ventas/core/services/database_helper.dart';
+import 'package:bob_ventas/core/services/print/print_service.dart';
+import 'package:bob_ventas/core/theme/app_theme.dart';
+import 'package:bob_ventas/core/utils/formatters.dart';
 import 'editable_sale_dialog.dart';
 
 /// Detalle de un pedido con desglose Bs. / $ y acciones de
 /// edición y reimpresión.
 Future<void> showSaleDetailDialog(
-  BuildContext context, {
-  required Map<String, dynamic> sale,
-  required Future<void> Function() onEdited,
-}) async {
+    BuildContext context, {
+      required Map<String, dynamic> sale,
+      required Future<void> Function() onEdited,
+    }) async {
   final saleId = sale['id'] as int;
   final itemsRaw = await DatabaseHelper.instance.getSaleItems(saleId);
   final items = itemsRaw.map(_dbItemToCartItem).toList();
@@ -54,7 +54,7 @@ Future<void> showSaleDetailDialog(
                 itemBuilder: (context, index) {
                   final item = items[index];
                   final currency =
-                      Formatters.currencyFor(isCombo: item['isCombo'] == true);
+                  Formatters.currencyFor(isCombo: item['isCombo'] == true);
                   return ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
@@ -64,13 +64,13 @@ Future<void> showSaleDetailDialog(
                     ),
                     subtitle: (item['notes'] as String).isNotEmpty
                         ? Text(
-                            item['notes'],
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontStyle: FontStyle.italic,
-                              color: Colors.white70,
-                            ),
-                          )
+                      item['notes'],
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontStyle: FontStyle.italic,
+                        color: Colors.white70,
+                      ),
+                    )
                         : null,
                     trailing: Text(
                       '${((item['price'] as num) * (item['quantity'] as num)).toStringAsFixed(2)} $currency',
@@ -132,7 +132,7 @@ Future<void> showSaleDetailDialog(
             );
             if (edited == null || !dialogContext.mounted) return;
             final editTotal =
-                edited.fold<double>(0.0, (sum, i) => sum + (i['price'] * i['quantity']));
+            edited.fold<double>(0.0, (sum, i) => sum + (i['price'] * i['quantity']));
             await DatabaseHelper.instance.updateSaleWithItems(
               saleId,
               editTotal,
@@ -144,7 +144,7 @@ Future<void> showSaleDetailDialog(
             if (!dialogContext.mounted) return;
 
             final messenger =
-                ScaffoldMessenger.of(dialogContext);
+            ScaffoldMessenger.of(dialogContext);
             final navigator = Navigator.of(dialogContext);
 
             // Reimprimir (ticket cliente + número).
@@ -186,7 +186,7 @@ Future<void> showSaleDetailDialog(
             );
             if (edited == null || !dialogContext.mounted) return;
             final editTotal =
-                edited.fold<double>(0.0, (sum, i) => sum + (i['price'] * i['quantity']));
+            edited.fold<double>(0.0, (sum, i) => sum + (i['price'] * i['quantity']));
             await DatabaseHelper.instance.updateSaleWithItems(
               saleId,
               editTotal,

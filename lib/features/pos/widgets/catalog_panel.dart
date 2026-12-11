@@ -70,9 +70,8 @@ class CatalogPanel extends StatelessWidget {
                 size: 30,
               ),
               onPressed: _isCategoryView ? onAddCategory : onAddProduct,
-              tooltip: _isCategoryView
-                  ? 'Agregar Categoría'
-                  : 'Agregar Producto',
+              tooltip:
+                  _isCategoryView ? 'Agregar Categoría' : 'Agregar Producto',
             ),
           ],
         ),
@@ -87,24 +86,44 @@ class CatalogPanel extends StatelessWidget {
         ? categories.length + 1
         : (selectedCategory!['products'] as List).length;
 
-    return GridView.builder(
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-        childAspectRatio: 1.2,
-      ),
-      itemCount: itemCount,
-      itemBuilder: (context, index) {
-        if (_isCategoryView && index == categories.length) {
-          return _extrasCard();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final int crossAxisCount;
+        final double childAspectRatio;
+
+        if (width < 420) {
+          crossAxisCount = 2;
+          childAspectRatio = 0.95;
+        } else if (width < 700) {
+          crossAxisCount = 3;
+          childAspectRatio = 1.05;
+        } else {
+          crossAxisCount = 4;
+          childAspectRatio = 1.18;
         }
-        final dynamic item = _isCategoryView
-            ? categories[index]
-            : (selectedCategory!['products'] as List)[index];
-        return _isCategoryView
-            ? _categoryCard(item, index)
-            : _productCard(item, index);
+
+        return GridView.builder(
+          padding: const EdgeInsets.only(bottom: 12),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            childAspectRatio: childAspectRatio,
+          ),
+          itemCount: itemCount,
+          itemBuilder: (context, index) {
+            if (_isCategoryView && index == categories.length) {
+              return _extrasCard();
+            }
+            final dynamic item = _isCategoryView
+                ? categories[index]
+                : (selectedCategory!['products'] as List)[index];
+            return _isCategoryView
+                ? _categoryCard(item, index)
+                : _productCard(item, index);
+          },
+        );
       },
     );
   }
@@ -232,26 +251,37 @@ class CatalogPanel extends StatelessWidget {
                 ),
               ),
             Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    item['icon'] as IconData,
-                    color: isCategory ? AppTheme.accent : Colors.white,
-                    size: 40,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    item['name'],
-                    style: TextStyle(
-                      fontWeight: isCategory ? FontWeight.w900 : FontWeight.bold,
-                      fontSize: isCategory ? 16 : 14,
-                      color: Colors.white,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      item['icon'] as IconData,
+                      color: isCategory ? AppTheme.accent : Colors.white,
+                      size: 34,
                     ),
-                    textAlign: TextAlign.center,
-                  ),
-                  if (subtitle != null) subtitle,
-                ],
+                    const SizedBox(height: 6),
+                    Text(
+                      item['name'],
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight:
+                            isCategory ? FontWeight.w900 : FontWeight.bold,
+                        fontSize: isCategory ? 15 : 13,
+                        height: 1.05,
+                        color: Colors.white,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      subtitle,
+                    ],
+                  ],
+                ),
               ),
             ),
             if (topRightAction != null)

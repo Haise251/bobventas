@@ -1,316 +1,275 @@
-import 'dart:io';
-import 'dart:typed_data';
-
-import 'package:flutter/services.dart' show rootBundle;
-import 'package:pdf/pdf.dart';
-import 'package:printing/printing.dart';
-
-import '../../constants/app_constants.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:flutter_thermal_printer/utils/printer.dart';
 import '../settings_service.dart';
-import 'esc_pos_templates.dart';
-export 'esc_pos_templates.dart' show TicketData;
-import 'pdf_templates.dart';
-import 'thermal_usb_printer.dart';
 
-/// Excepción amigable cuando no hay impresora configurada.
-class PrinterNotConfiguredException implements Exception {
-  final String message;
-  PrinterNotConfiguredException(this.message);
-  @override
-  String toString() => message;
+/// Clase de compatibilidad para evitar errores en la pantalla de ajustes
+class ThermalUsbPrinter {
+  ThermalUsbPrinter._();
+  static final ThermalUsbPrinter instance = ThermalUsbPrinter._();
+
+  String? lastError;
+
+  Future<List<Printer>> scanUsbPrinters({Duration wait = const Duration(seconds: 3)}) async {
+    return [];
+  }
 }
 
-/// Modelo simple de impresora para la UI (Ajustes).
-class AppPrinterInfo {
-  final String id;
-  final String name;
-  final bool isUsb;
+/// Estructura de datos requerida para compatibilidad con pantallas existentes
+class TicketData {
+  final int ticketNumber;
+  final String serviceType;
+  final List<Map<String, dynamic>> items;
+  final double totalBs;
+  final double totalUsd;
+  final String customerName;
 
-  const AppPrinterInfo({
-    required this.id,
-    required this.name,
-    required this.isUsb,
+  TicketData({
+    required this.ticketNumber,
+    required this.serviceType,
+    required this.items,
+    required this.totalBs,
+    required this.totalUsd,
+    required this.customerName,
   });
 }
 
-/// Fachada de impresión del POS.
-///
-/// - **Windows**: PDF de 58 mm enviado al driver del sistema
-///   (`printing` / `Printing.directPrintPdf`), igual que la versión original.
-/// - **Android**: comandos ESC/POS nativos enviados por USB OTG con
-///   `flutter_thermal_printer` (impresora térmica 58 mm).
-///
-/// El resto de la app solo conoce `PrintService.printSaleTicket(...)`,
-/// `printAreaTicket(...)` y `printNumberTicket(...)`.
+/// =====================================================================
+/// CLASE PUENTE / WRAPPER PARA IMPRESIÓN POR RED LOCAL (IP DINÁMICA)
+/// =====================================================================
 class PrintService {
   PrintService._();
   static final PrintService instance = PrintService._();
 
-  final ThermalUsbPrinter _usb = ThermalUsbPrinter.instance;
-  final SettingsService _settings = SettingsService.instance;
+  final ThermalUsbPrinter usb = ThermalUsbPrinter.instance;
 
-  Uint8List? _logoBytes;
-  bool _logoLoaded = false;
+  Future<List<Printer>> listUsbPrinters() async => [];
+  Future<List<Printer>> listSystemPrinters() async => [];
 
-  bool get _isWindows => Platform.isWindows;
-  bool get _isAndroid => Platform.isAndroid;
+  Future<void> selectSystemPrinter(String id) async {}
+  Future<void> selectUsbPrinter(Printer printer) async {}
 
-  Future<void> _ensureLogo() async {
-    if (_logoLoaded) return;
+  /// Obtiene la URL del servidor PC leyendo la IP desde SettingsService
+  Future<String> _getPcUrl() async {
     try {
-      final data = await rootBundle.load('img/logo.png');
-      _logoBytes = data.buffer.asUint8List();
-    } catch (_) {
-      _logoBytes = null;
-    }
-    _logoLoaded = true;
+      final ip = await SettingsService.instance.getPrinterIp();
+      if (ip != null && ip.trim().isNotEmpty) {
+        return 'http://${ip.trim()}:5000/print';
+      }
+    } catch (_) {}
+
+    // IP por defecto de respaldo si no hay ninguna configurada aún
+    return 'http://192.168.101.6:5000/print';
   }
 
-  // =========================================================================
-  // LISTADO DE IMPRESORAS (para la pantalla de Ajustes)
-  // =========================================================================
-
-  /// Impresoras USB (Android OTG / escritorio).
-  Future<List<AppPrinterInfo>> listUsbPrinters() async {
-    final devices = await _usb.scanUsbPrinters();
-    return devices
-        .map((d) => AppPrinterInfo(
-              id: ThermalUsbPrinter.idOf(d),
-              name: d.name ?? 'Impresora USB (${d.vendorId ?? '?'})',
-              isUsb: true,
-            ))
-        .toList();
-  }
-
-  /// Impresoras del sistema (Windows).
-  Future<List<AppPrinterInfo>> listSystemPrinters() async {
-    try {
-      final printers = await Printing.listPrinters();
-      return printers
-          .map((p) => AppPrinterInfo(id: p.name, name: p.name, isUsb: false))
-          .toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
-  /// Guarda la impresora USB seleccionada (Android).
-  Future<void> selectUsbPrinter(String id) => _settings.setUsbPrinterId(id);
-
-  /// Guarda la impresora de sistema seleccionada (Windows).
-  Future<void> selectSystemPrinter(String name) =>
-      _settings.setSystemPrinterName(name);
-
-  // =========================================================================
-  // IMPRESIÓN DE TICKETS
-  // =========================================================================
-
-  /// TICKET DE VENTA (el del cliente con items y totales).
-  Future<void> printSaleTicket(TicketData data) async {
-    await _ensureLogo();
-
-    if (_isWindows) {
-      final name = await _settings.getSystemPrinterName();
-      final bytes = await PdfTemplates.saleTicket(
-        businessName: await _settings.getBusinessName(),
-        ticketNumber: data.ticketNumber,
-        serviceType: data.serviceType,
-        items: data.items,
-        totalBs: data.totalBs,
-        totalUsd: data.totalUsd,
-        customerName: data.customerName,
-      );
-      await _printPdfWindows(bytes, name,
-          fallbackName: 'Ticket_Bob_Burguer');
-    } else if (_isAndroid) {
-      final bytes = await EscPosTemplates.saleTicket(data);
-      await _printEscPosAndroid(bytes);
-    }
-  }
-
-  /// TICKET DE ÁREA (COCINA o SALCHIPAPAS).
-  Future<void> printAreaTicket({
-    required String areaTitle,
-    required int ticketNumber,
-    required List<Map<String, dynamic>> items,
-    String customerName = '',
-  }) async {
-    await _ensureLogo();
-
-    if (_isWindows) {
-      final name = await _settings.getSystemPrinterName();
-      final bytes = await PdfTemplates.areaTicket(
-        businessName: await _settings.getBusinessName(),
-        areaTitle: areaTitle,
-        ticketNumber: ticketNumber,
-        items: items,
-        customerName: customerName,
-      );
-      await _printPdfWindows(bytes, name,
-          fallbackName: 'Ticket_${areaTitle}_Bob_Burguer');
-    } else if (_isAndroid) {
-      final bytes = await EscPosTemplates.areaTicket(
-        areaTitle: areaTitle,
-        ticketNumber: ticketNumber,
-        items: items,
-        customerName: customerName,
-      );
-      await _printEscPosAndroid(bytes);
-    }
-  }
-
-  /// TICKET DE NÚMERO DE PEDIDO (con logo y CON/SIN BEBIDA).
-  Future<void> printNumberTicket(
-    int ticketNumber, {
-    List<Map<String, dynamic>> items = const [],
-  }) async {
-    await _ensureLogo();
-
-    if (_isWindows) {
-      final name = await _settings.getSystemPrinterName();
-      final bytes = await PdfTemplates.numberTicket(
-        ticketNumber: ticketNumber,
-        items: items,
-        logoBytes: _logoBytes,
-      );
-      await _printPdfWindows(bytes, name,
-          fallbackName: 'Numero_Pedido_Bob_Burguer');
-    } else if (_isAndroid) {
-      final bytes = await EscPosTemplates.numberTicket(
-        ticketNumber,
-        items: items,
-        logoBytes: _logoBytes,
-      );
-      await _printEscPosAndroid(bytes);
-    }
-  }
-
-  /// Ticket de prueba (Ajustes → "Probar impresora").
   Future<void> printTest() async {
-    if (_isWindows) {
-      final name = await _settings.getSystemPrinterName();
-      final bytes = await PdfTemplates.testTicket(
-          businessName: await _settings.getBusinessName());
-      await _printPdfWindows(bytes, name, fallbackName: 'Prueba_Impresion');
-    } else if (_isAndroid) {
-      final bytes = await EscPosTemplates.testTicket();
-      await _printEscPosAndroid(bytes);
-    }
+    final text = "\x1B\x40\x1B\x61\x01\x1D\x21\x11\x1B\x45\x01"
+        "BOB BURGUER\n"
+        "\x1D\x21\x00\x1B\x45\x00"
+        "Prueba de Red Local OK!\n\n\n\x0A\x0A\x0A";
+    await _sendToPc(text);
   }
 
-  /// Flujo completo de una venta (ticket cliente + áreas + número),
-  /// con las mismas pausas de 2 s que la versión original.
+  /// FLUJO ÚNICO AUTOMÁTICO Y PROTEGIDO:
   Future<void> printFullSale({
     required int ticketNumber,
     required String serviceType,
     required List<Map<String, dynamic>> items,
     required double total,
-    String customerName = '',
+    required String customerName,
   }) async {
-    final totals = _splitTotals(items);
+    // 1. TICKET PRINCIPAL DE CAJA / CLIENTE
+    try {
+      StringBuffer sb = StringBuffer();
+      sb.write('\x1B\x40\x1B\x61\x01');
 
-    await printSaleTicket(TicketData(
-      ticketNumber: ticketNumber,
-      serviceType: serviceType,
-      items: items,
-      totalBs: totals.bs,
-      totalUsd: totals.usd,
-      customerName: customerName,
-    ));
+      sb.write('\x1D\x21\x11\x1B\x45\x01');
+      sb.write('BOB BURGUER\n');
+      sb.write('\x1D\x21\x00\x1B\x45\x00');
 
-    final cocinaItems = items
-        .where((i) => (i['area'] ?? AppConstants.areaCocina) ==
-            AppConstants.areaCocina)
-        .toList();
-    final salchipapaItems = items
-        .where((i) => (i['area'] ?? AppConstants.areaCocina) ==
-            AppConstants.areaSalchipapas)
-        .toList();
+      if (customerName.isNotEmpty) {
+        sb.write('\x1D\x21\x01\x1B\x45\x01');
+        sb.write('CLIENTE: $customerName\n');
+        sb.write('\x1D\x21\x00\x1B\x45\x00');
+      }
 
+      sb.write('\x1D\x21\x01\x1B\x45\x01');
+      sb.write('PEDIDO #$ticketNumber\n');
+      sb.write('\x1D\x21\x00\x1B\x45\x00');
+
+      sb.write('Servicio: ${_formatServiceType(serviceType, items)}\n');
+      sb.write('--------------------------------\n');
+
+      sb.write('\x1B\x61\x00');
+      for (var item in items) {
+        final qty = item['quantity'];
+        final name = item['name'];
+        final itemTotal = (item['price'] as num) * (item['quantity'] as num);
+
+        sb.write('\x1D\x21\x01\x1B\x45\x01');
+        sb.write('${qty}x $name - ${itemTotal.toStringAsFixed(2)} Bs.\n');
+        sb.write('\x1D\x21\x00\x1B\x45\x00');
+
+        final notes = (item['notes'] as String? ?? '').trim();
+        if (notes.isNotEmpty) {
+          sb.write('   ($notes)\n');
+        }
+      }
+
+      sb.write('--------------------------------\n');
+      sb.write('\x1B\x61\x01');
+
+      sb.write('\x1D\x21\x11\x1B\x45\x01');
+      sb.write('TOTAL: ${total.toStringAsFixed(2)} Bs.\n');
+      sb.write('\x1D\x21\x00\x1B\x45\x00');
+
+      sb.write('\n¡Gracias por su compra!\n\n\n\x0A\x0A\x0A');
+
+      await _sendToPc(sb.toString());
+    } catch (e) {
+      print('Error al imprimir ticket principal: $e');
+    }
+
+    // 2. ÁREA COCINA
+    final cocinaItems = items.where((i) => (i['area'] ?? 'COCINA') == 'COCINA').toList();
     if (cocinaItems.isNotEmpty) {
       await Future.delayed(const Duration(seconds: 2));
-      await printAreaTicket(
-        areaTitle: AppConstants.areaCocina,
-        ticketNumber: ticketNumber,
-        items: cocinaItems,
-        customerName: customerName,
-      );
+      try {
+        await _printAreaTicketInternal('COCINA', ticketNumber, cocinaItems, customerName: customerName);
+      } catch (e) {
+        print('Error al imprimir área cocina: $e');
+      }
     }
 
+    // 3. ÁREA SALCHIPAPAS
+    final salchipapaItems = items.where((i) => (i['area'] ?? 'COCINA') == 'SALCHIPAPAS').toList();
     if (salchipapaItems.isNotEmpty) {
       await Future.delayed(const Duration(seconds: 2));
-      await printAreaTicket(
-        areaTitle: AppConstants.areaSalchipapas,
-        ticketNumber: ticketNumber,
-        items: salchipapaItems,
-        customerName: customerName,
-      );
+      try {
+        await _printAreaTicketInternal('SALCHIPAPAS', ticketNumber, salchipapaItems, customerName: customerName);
+      } catch (e) {
+        print('Error al imprimir área salchipapas: $e');
+      }
     }
 
+    // 4. TICKET DE TURNO GIGANTE
     await Future.delayed(const Duration(seconds: 2));
-    await printNumberTicket(ticketNumber, items: items);
-  }
-
-  // =========================================================================
-  // Internos por plataforma
-  // =========================================================================
-
-  ({double bs, double usd}) _splitTotals(List<Map<String, dynamic>> items) {
-    double bs = 0, usd = 0;
-    for (final i in items) {
-      final price = (i['price'] as num?) ?? 0;
-      final qty = (i['quantity'] as num?) ?? 0;
-      if (i['isCombo'] == true) {
-        usd += price * qty;
-      } else {
-        bs += price * qty;
-      }
-    }
-    return (bs: bs, usd: usd);
-  }
-
-  /// Windows: envía el PDF al driver guardado; si no hay driver configurado
-  /// abre el diálogo de impresión del sistema.
-  Future<void> _printPdfWindows(Uint8List bytes, String? printerName,
-      {required String fallbackName}) async {
     try {
-      final printers = await Printing.listPrinters();
-      if (printerName != null) {
-        for (final p in printers) {
-          if (p.name == printerName) {
-            await Printing.directPrintPdf(
-              printer: p,
-              onLayout: (PdfPageFormat format) async => bytes,
-            );
-            return;
-          }
-        }
-      }
-      await Printing.layoutPdf(onLayout: (format) async => bytes, name: fallbackName);
-    } catch (_) {
-      await Printing.layoutPdf(onLayout: (format) async => bytes, name: fallbackName);
+      await _printNumberTicketInternal(ticketNumber, items: items);
+    } catch (e) {
+      print('Error al imprimir ticket de turno: $e');
     }
   }
 
-  /// Android: busca la impresora USB guardada, se conecta y envía ESC/POS.
-  Future<void> _printEscPosAndroid(List<int> bytes) async {
-    final savedId = await _settings.getUsbPrinterId();
-    if (savedId == null || savedId.isEmpty) {
-      throw PrinterNotConfiguredException(
-          'No hay impresora USB configurada. Ve a Ajustes → Impresora térmica USB.');
+  Future<void> _printAreaTicketInternal(
+      String areaTitle,
+      int ticketNumber,
+      List<Map<String, dynamic>> items, {
+        String customerName = '',
+      }) async {
+    StringBuffer sb = StringBuffer();
+    sb.write('\x1B\x40\x1B\x61\x01');
+
+    sb.write('\x1D\x21\x11\x1B\x45\x01');
+    sb.write('$areaTitle\n');
+    sb.write('\x1D\x21\x00\x1B\x45\x00');
+
+    if (customerName.isNotEmpty) {
+      sb.write('\x1D\x21\x01\x1B\x45\x01');
+      sb.write('NOTA/SALCHI: $customerName\n');
+      sb.write('\x1D\x21\x00\x1B\x45\x00');
     }
 
-    final devices = await _usb.scanUsbPrinters();
-    for (final d in devices) {
-      if (ThermalUsbPrinter.idOf(d) == savedId) {
-        final ok = await _usb.printOnce(d, bytes);
-        if (!ok) {
-          throw Exception('No se pudo enviar la impresión a la impresora USB.');
-        }
-        return;
+    sb.write('\x1D\x21\x01\x1B\x45\x01');
+    sb.write('PEDIDO #$ticketNumber\n');
+    sb.write('\x1D\x21\x00\x1B\x45\x00');
+    sb.write('--------------------------------\n');
+
+    sb.write('\x1B\x61\x00');
+    for (var item in items) {
+      final qty = item['quantity'];
+      final name = item['name'];
+      final tag = (item['serviceType'] == 'PARA_LLEVAR') ? '[LLEVAR]' : '[AQUI]';
+
+      sb.write('\x1D\x21\x01\x1B\x45\x01');
+      sb.write('${qty}x $name  $tag\n');
+      sb.write('\x1D\x21\x00\x1B\x45\x00');
+
+      final notes = (item['notes'] as String? ?? '').trim();
+      if (notes.isNotEmpty) {
+        sb.write('   NOTA: $notes\n');
       }
+      sb.write('\n');
     }
-    throw PrinterNotConfiguredException(
-        'La impresora USB configurada no está conectada. Revisa el cable OTG.');
+
+    sb.write('--------------------------------\n');
+    final totalUnits = items.fold<int>(0, (sum, i) => sum + (i['quantity'] as num).toInt());
+    sb.write('\x1B\x45\x01Unidades totales: $totalUnits\x1B\x45\x00\n\n\n\x0A\x0A\x0A');
+
+    await _sendToPc(sb.toString());
+  }
+
+  Future<void> _printNumberTicketInternal(int ticketNumber, {required List<Map<String, dynamic>> items}) async {
+    final hasDrink = items.any((i) => (i['area'] ?? 'COCINA') == 'BEBIDAS');
+
+    StringBuffer sb = StringBuffer();
+    sb.write('\x1B\x40\x1B\x61\x01');
+
+    sb.write('\x1D\x21\x01\x1B\x45\x01');
+    sb.write('TURNO DE LLAMADO\n\n');
+    sb.write('\x1D\x21\x00\x1B\x45\x00');
+
+    sb.write('\x1D\x21\x22\x1B\x45\x01');
+    sb.write('#$ticketNumber\n');
+    sb.write('\x1D\x21\x00\x1B\x45\x00');
+
+    sb.write('\n');
+    sb.write('\x1D\x21\x01\x1B\x45\x01');
+    sb.write(hasDrink ? '*** CON BEBIDA ***\n' : '*** SIN BEBIDA ***\n');
+    sb.write('\x1D\x21\x00\x1B\x45\x00');
+
+    sb.write('\n¡Gracias por su compra!\n\n\n\x0A\x0A\x0A');
+
+    await _sendToPc(sb.toString());
+  }
+
+  Future<void> printNumberTicket(int ticketNumber, {required List<Map<String, dynamic>> items}) async {
+    await _printNumberTicketInternal(ticketNumber, items: items);
+  }
+
+  Future<void> printSaleTicket(TicketData ticketData) async {
+    await printFullSale(
+      ticketNumber: ticketData.ticketNumber,
+      serviceType: ticketData.serviceType,
+      items: ticketData.items,
+      total: ticketData.totalBs,
+      customerName: ticketData.customerName,
+    );
+  }
+
+  String _formatServiceType(String serviceType, List<Map<String, dynamic>> items) {
+    final comer = items.any((i) => i['serviceType'] == 'COMER_AQUI');
+    final llevar = items.any((i) => i['serviceType'] == 'PARA_LLEVAR');
+    if (comer && llevar) return 'Mixto';
+    if (llevar) return 'Para llevar';
+    return 'Comer aquí';
+  }
+
+  Future<void> _sendToPc(String text) async {
+    try {
+      final url = await _getPcUrl();
+      final response = await http.post(
+        Uri.parse(url),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({"text": text}),
+      ).timeout(const Duration(seconds: 5));
+
+      if (response.statusCode != 200) {
+        throw Exception('Error del servidor PC: ${response.body}');
+      }
+    } catch (e) {
+      throw Exception('No se pudo conectar con la PC de impresión: $e');
+    }
   }
 }

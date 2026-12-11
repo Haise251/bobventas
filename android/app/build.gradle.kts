@@ -28,7 +28,7 @@ android {
     defaultConfig {
         applicationId = "com.bobburgers.ventas"
         // minSdk 23: flutter_thermal_printer y USB OTG funcionan bien con 23+.
-        minSdk = 23
+        minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -60,6 +60,8 @@ android {
             // faltantes (Play Core) con los plugins. Si algún día se
             // reactiva, proguard-rules.pro ya trae las reglas necesarias.
             isMinifyEnabled = false
+            isShrinkResources = false // <--- Añadido para evitar el conflicto con Gradle
+
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

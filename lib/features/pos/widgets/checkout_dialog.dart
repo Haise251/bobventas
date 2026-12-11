@@ -1,24 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../core/constants/app_constants.dart';
-import '../../../core/services/database_helper.dart';
-import '../../../core/services/print/print_service.dart';
-import '../../../core/utils/formatters.dart';
+import 'package:bob_ventas/core/constants/app_constants.dart';
+import 'package:bob_ventas/core/services/database_helper.dart';
+import 'package:bob_ventas/core/services/print/print_service.dart';
+import 'package:bob_ventas/core/utils/formatters.dart';
 
-/// Diálogo de checkout: vista previa del ticket (igual que la versión
-/// original) y botón "Imprimir y Finalizar".
-///
-/// Al confirmar: toma número de ticket, guarda la venta e imprime el
-/// ticket completo (cliente + áreas + número) con manejo de errores de
-/// impresión (la venta ya queda guardada aunque falle la impresora).
+/// Diálogo de checkout: vista previa del ticket y botón "Imprimir y Finalizar".
 void showCheckoutDialog(
-  BuildContext context, {
-  required List<Map<String, dynamic>> items,
-  required TextEditingController customNameController,
-  required double total,
-  required VoidCallback onFinished,
-}) {
+    BuildContext context, {
+      required List<Map<String, dynamic>> items,
+      required TextEditingController customNameController,
+      required double total,
+      required VoidCallback onFinished,
+    }) {
   customNameController.clear();
 
   showDialog(
@@ -62,7 +57,7 @@ void showCheckoutDialog(
                     TextField(
                       controller: customNameController,
                       style:
-                          const TextStyle(fontSize: 12, color: Colors.black),
+                      const TextStyle(fontSize: 12, color: Colors.black),
                       decoration: const InputDecoration(
                         hintText: 'Nombre / Salchipapa (Opcional)',
                         isDense: true,
@@ -76,7 +71,7 @@ void showCheckoutDialog(
                           : (comerQty > 0 ? 'Comer aquí' : 'Para llevar'),
                       textAlign: TextAlign.center,
                       style:
-                          const TextStyle(fontSize: 10, color: Colors.black54),
+                      const TextStyle(fontSize: 10, color: Colors.black54),
                     ),
                     const Text(
                       '--------------------------------',
@@ -161,25 +156,25 @@ void showCheckoutDialog(
 }
 
 Future<void> _finishSale(
-  BuildContext dialogContext, {
-  required List<Map<String, dynamic>> items,
-  required double total,
-  required TextEditingController customNameController,
-  required VoidCallback onFinished,
-}) async {
+    BuildContext dialogContext, {
+      required List<Map<String, dynamic>> items,
+      required double total,
+      required TextEditingController customNameController,
+      required VoidCallback onFinished,
+    }) async {
   final messenger = ScaffoldMessenger.of(dialogContext);
   final navigator = Navigator.of(dialogContext);
 
   final comer = items.any((i) => i['serviceType'] == AppConstants.comerAqui);
   final llevar =
-      items.any((i) => i['serviceType'] == AppConstants.paraLlevar);
+  items.any((i) => i['serviceType'] == AppConstants.paraLlevar);
   final orderServiceType = comer && llevar
       ? AppConstants.mixto
       : (comer ? AppConstants.comerAqui : AppConstants.paraLlevar);
 
   final customerNameInput = customNameController.text.trim();
   final ticketNumber =
-      await DatabaseHelper.instance.getTodayNextTicketNumber();
+  await DatabaseHelper.instance.getTodayNextTicketNumber();
   await DatabaseHelper.instance.saveSale(
     total,
     items,
@@ -188,7 +183,6 @@ Future<void> _finishSale(
     customerName: customerNameInput,
   );
 
-  // La venta ya está guardada: la impresión puede fallar sin perder datos.
   try {
     await PrintService.instance.printFullSale(
       ticketNumber: ticketNumber,
@@ -213,7 +207,6 @@ Future<void> _finishSale(
   navigator.pop();
 }
 
-/// Filas de totales separadas por moneda (igual que el ticket impreso).
 List<Widget> _buildTotalRows(List<Map<String, dynamic>> items) {
   final totals = Formatters.splitTotals(items);
   final rows = <Widget>[];

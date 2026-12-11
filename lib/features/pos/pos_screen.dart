@@ -100,7 +100,9 @@ class _PosScreenState extends State<PosScreen> {
   // ===========================================================================
 
   double get _total => _items.fold(
-      0.0, (sum, item) => sum + ((item['price'] as num) * (item['quantity'] as num)));
+      0.0,
+      (sum, item) =>
+          sum + ((item['price'] as num) * (item['quantity'] as num)));
 
   ({double bs, double usd}) get _totalsByCurrency =>
       Formatters.splitTotals(_items);
@@ -211,7 +213,7 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   // ===========================================================================
-  // DIÁLOGOS DE PERSONALIZACIÓN Y CHECKOUT
+  // DIáLOGOS DE PERSONALIZACIÓN Y CHECKOUT
   // ===========================================================================
 
   void _showCustomizationDialog(Map<String, dynamic> product) {
@@ -242,8 +244,8 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   void _showExtrasMenu() {
-    showExtrasMenu(context, extras: _extras, items: _items,
-        onItemsChanged: () => setState(() {}));
+    showExtrasMenu(context,
+        extras: _extras, items: _items, onItemsChanged: () => setState(() {}));
   }
 
   void _showCheckout() {
@@ -363,14 +365,25 @@ class _PosScreenState extends State<PosScreen> {
       appBar: AppBar(
         title: Row(
           children: [
-            Image.asset(
-              'img/logo.png',
-              height: 100,
-              errorBuilder: (context, error, stackTrace) =>
-                  const Icon(Icons.store, color: AppTheme.accentSoft),
+            OrientationBuilder(
+              builder: (context, orientation) => Image.asset(
+                'img/logo.png',
+                height: orientation == Orientation.portrait ? 56 : 84,
+                errorBuilder: (context, error, stackTrace) => const Icon(
+                  Icons.store,
+                  color: AppTheme.accentSoft,
+                ),
+              ),
             ),
             const SizedBox(width: 12),
-            Text(widget.title, style: const TextStyle(color: Colors.white)),
+            Flexible(
+              child: Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white),
+              ),
+            ),
           ],
         ),
         actions: [
@@ -401,41 +414,54 @@ class _PosScreenState extends State<PosScreen> {
         onKeyEvent: _onKey,
         child: Padding(
           padding: const EdgeInsets.all(16.0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                flex: 3,
-                child: CatalogPanel(
-                  categories: _categories,
-                  selectedCategory: _selectedCategory,
-                  onCategorySelected: (c) =>
-                      setState(() => _selectedCategory = c),
-                  onBackToCategories: () =>
-                      setState(() => _selectedCategory = null),
-                  onProductTap: _showCustomizationDialog,
-                  onAddCategory: _showAddCategoryDialog,
-                  onAddProduct: _showAddProductDialog,
-                  onDeleteCategory: _confirmDeleteCategory,
-                  onDeleteProduct: _confirmDeleteProduct,
-                  onEditPrice: _showEditPriceDialog,
-                  onExtras: _showExtrasMenu,
-                ),
-              ),
-              const VerticalDivider(width: 32, color: Colors.transparent),
-              Expanded(
-                flex: 2,
-                child: CartPanel(
-                  items: _items,
-                  total: _total,
-                  totals: _totalsByCurrency,
-                  onQtyChanged: _onCartQtyChanged,
-                  onToggleService: _onToggleServiceType,
-                  onRemove: _onRemoveCartItem,
-                  onClear: _onClearCart,
-                ),
-              ),
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final catalog = CatalogPanel(
+                categories: _categories,
+                selectedCategory: _selectedCategory,
+                onCategorySelected: (c) =>
+                    setState(() => _selectedCategory = c),
+                onBackToCategories: () =>
+                    setState(() => _selectedCategory = null),
+                onProductTap: _showCustomizationDialog,
+                onAddCategory: _showAddCategoryDialog,
+                onAddProduct: _showAddProductDialog,
+                onDeleteCategory: _confirmDeleteCategory,
+                onDeleteProduct: _confirmDeleteProduct,
+                onEditPrice: _showEditPriceDialog,
+                onExtras: _showExtrasMenu,
+              );
+
+              final cart = CartPanel(
+                items: _items,
+                total: _total,
+                totals: _totalsByCurrency,
+                onQtyChanged: _onCartQtyChanged,
+                onToggleService: _onToggleServiceType,
+                onRemove: _onRemoveCartItem,
+                onClear: _onClearCart,
+              );
+
+              if (constraints.maxHeight > constraints.maxWidth) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(flex: 3, child: catalog),
+                    const SizedBox(height: 12),
+                    Expanded(flex: 2, child: cart),
+                  ],
+                );
+              }
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 3, child: catalog),
+                  const VerticalDivider(width: 32, color: Colors.transparent),
+                  Expanded(flex: 2, child: cart),
+                ],
+              );
+            },
           ),
         ),
       ),
