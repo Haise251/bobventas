@@ -89,7 +89,7 @@ class PrintService {
       final cocinaItems =
           items.where((i) => (i['area'] ?? 'COCINA') == 'COCINA').toList();
       if (cocinaItems.isNotEmpty) {
-        await Future.delayed(const Duration(milliseconds: 800));
+        await Future.delayed(const Duration(milliseconds: 1500));
         try {
           final cocinaBytes = await EscPosTemplates.areaTicket(
             areaTitle: 'COCINA',
@@ -107,7 +107,7 @@ class PrintService {
       final salchipapaItems =
           items.where((i) => (i['area'] ?? 'COCINA') == 'SALCHIPAPAS').toList();
       if (salchipapaItems.isNotEmpty) {
-        await Future.delayed(const Duration(milliseconds: 800));
+        await Future.delayed(const Duration(milliseconds: 1500));
         try {
           final salchiBytes = await EscPosTemplates.areaTicket(
             areaTitle: 'SALCHIPAPAS',
@@ -122,7 +122,7 @@ class PrintService {
       }
 
       // 4. TICKET DE TURNO GIGANTE
-      await Future.delayed(const Duration(milliseconds: 800));
+      await Future.delayed(const Duration(milliseconds: 1500));
       try {
         final numberBytes = await EscPosTemplates.numberTicket(
           ticketNumber,
