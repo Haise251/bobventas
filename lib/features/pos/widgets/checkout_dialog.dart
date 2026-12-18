@@ -8,12 +8,12 @@ import 'package:bob_ventas/core/utils/formatters.dart';
 
 /// Diálogo de checkout: vista previa del ticket y botón "Imprimir y Finalizar".
 void showCheckoutDialog(
-    BuildContext context, {
-      required List<Map<String, dynamic>> items,
-      required TextEditingController customNameController,
-      required double total,
-      required VoidCallback onFinished,
-    }) {
+  BuildContext context, {
+  required List<Map<String, dynamic>> items,
+  required TextEditingController customNameController,
+  required double total,
+  required VoidCallback onFinished,
+}) {
   customNameController.clear();
 
   showDialog(
@@ -56,8 +56,7 @@ void showCheckoutDialog(
                     const SizedBox(height: 4),
                     TextField(
                       controller: customNameController,
-                      style:
-                      const TextStyle(fontSize: 12, color: Colors.black),
+                      style: const TextStyle(fontSize: 12, color: Colors.black),
                       decoration: const InputDecoration(
                         hintText: 'Nombre / Salchipapa (Opcional)',
                         isDense: true,
@@ -71,7 +70,7 @@ void showCheckoutDialog(
                           : (comerQty > 0 ? 'Comer aquí' : 'Para llevar'),
                       textAlign: TextAlign.center,
                       style:
-                      const TextStyle(fontSize: 10, color: Colors.black54),
+                          const TextStyle(fontSize: 10, color: Colors.black54),
                     ),
                     const Text(
                       '--------------------------------',
@@ -156,32 +155,41 @@ void showCheckoutDialog(
 }
 
 Future<void> _finishSale(
-    BuildContext dialogContext, {
-      required List<Map<String, dynamic>> items,
-      required double total,
-      required TextEditingController customNameController,
-      required VoidCallback onFinished,
-    }) async {
+  BuildContext dialogContext, {
+  required List<Map<String, dynamic>> items,
+  required double total,
+  required TextEditingController customNameController,
+  required VoidCallback onFinished,
+}) async {
   final messenger = ScaffoldMessenger.of(dialogContext);
   final navigator = Navigator.of(dialogContext);
 
   final comer = items.any((i) => i['serviceType'] == AppConstants.comerAqui);
-  final llevar =
-  items.any((i) => i['serviceType'] == AppConstants.paraLlevar);
+  final llevar = items.any((i) => i['serviceType'] == AppConstants.paraLlevar);
   final orderServiceType = comer && llevar
       ? AppConstants.mixto
       : (comer ? AppConstants.comerAqui : AppConstants.paraLlevar);
 
   final customerNameInput = customNameController.text.trim();
-  final ticketNumber =
-  await DatabaseHelper.instance.getTodayNextTicketNumber();
-  await DatabaseHelper.instance.saveSale(
-    total,
-    items,
-    orderServiceType,
-    ticketNumber: ticketNumber,
-    customerName: customerNameInput,
-  );
+  late final int ticketNumber;
+  try {
+    ticketNumber = await DatabaseHelper.instance.getTodayNextTicketNumber();
+    await DatabaseHelper.instance.saveSale(
+      total,
+      items,
+      orderServiceType,
+      ticketNumber: ticketNumber,
+      customerName: customerNameInput,
+    );
+  } catch (e) {
+    if (!dialogContext.mounted) return;
+    ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(
+      content: Text('No se pudo guardar el pedido: $e'),
+      backgroundColor: Colors.redAccent,
+      duration: const Duration(seconds: 5),
+    ));
+    return;
+  }
 
   try {
     await PrintService.instance.printFullSale(
@@ -196,13 +204,13 @@ Future<void> _finishSale(
     ));
   } catch (e) {
     messenger.showSnackBar(SnackBar(
-      content: Text(
-          'Pedido #$ticketNumber guardado. No se pudo imprimir: $e'),
+      content: Text('Pedido #$ticketNumber guardado. No se pudo imprimir: $e'),
       backgroundColor: Colors.redAccent,
       duration: const Duration(seconds: 5),
     ));
   }
 
+  if (!dialogContext.mounted) return;
   onFinished();
   navigator.pop();
 }

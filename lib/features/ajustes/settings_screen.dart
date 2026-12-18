@@ -1,19 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_thermal_printer/flutter_thermal_printer.dart';
 import 'package:flutter_thermal_printer/utils/printer.dart';
 
 import 'package:bob_ventas/core/services/print/print_service.dart';
 import 'package:bob_ventas/core/services/settings_service.dart';
 import 'package:bob_ventas/core/theme/app_theme.dart';
 
-/// Pantalla de ajustes:
-///  - Configuración de IP del Servidor PC para impresión en red local.
-///  - Windows: seleccionar impresora del sistema (driver PDF 58mm) + prueba.
-///  - Android: escanear y seleccionar impresora térmica USB (OTG) + prueba.
-///  - Nombre del negocio usado en el ticket.
-///  - Información de la plataforma.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -29,16 +22,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _selectedId;
   bool _loadingPrinters = false;
 
-  final TextEditingController _businessNameController =
-  TextEditingController();
-  final TextEditingController _printerIpController =
-  TextEditingController();
+  final TextEditingController _businessNameController = TextEditingController();
+  final TextEditingController _printerIpController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _loadSettings();
-    _loadPrinters();
+    if (_isWindows || _isAndroid) {
+      _loadPrinters();
+    }
   }
 
   @override
@@ -51,8 +44,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadSettings() async {
     final settings = SettingsService.instance;
     final businessName = await settings.getBusinessName();
-
-    // Leemos la IP con SettingsService
     final printerIp = await settings.getPrinterIp();
 
     _selectedId = _isWindows
@@ -70,9 +61,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadPrinters() async {
     setState(() => _loadingPrinters = true);
     try {
-      final printers = _isWindows
-          ? await PrintService.instance.listSystemPrinters()
-          : await ThermalUsbPrinter.instance.scanUsbPrinters();
+      final printers = _isAndroid
+          ? await PrintService.instance.listUsbPrinters()
+          : await PrintService.instance.listSystemPrinters();
       if (mounted) setState(() => _printers = printers);
     } catch (e) {
       if (mounted) {
@@ -90,16 +81,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final printerId = printer.uniqueId.isNotEmpty
         ? printer.uniqueId
         : '${printer.vendorId ?? ''}:${printer.productId ?? ''}:${printer.name ?? ''}';
-
-    if (_isWindows) {
-      await PrintService.instance.selectSystemPrinter(printerId);
-    } else {
-      await PrintService.instance.selectUsbPrinter(printer);
+    if (_isAndroid) {
+      final connected = await PrintService.instance.selectUsbPrinter(printer);
+      if (!mounted) return;
+      setState(() => _selectedId = printerId);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(connected
+            ? 'Impresora USB conectada y seleccionada.'
+            : 'No se pudo abrir la impresora. Confirma el permiso USB y el OTG.'),
+        backgroundColor: connected ? null : Colors.redAccent,
+      ));
+      return;
     }
+
+    await PrintService.instance.selectSystemPrinter(printerId);
     setState(() => _selectedId = printerId);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Impresora seleccionada: ${printer.name ?? 'Desconocida'}'),
+        content:
+            Text('Impresora seleccionada: ${printer.name ?? 'Desconocida'}'),
       ));
     }
   }
@@ -109,7 +109,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       await PrintService.instance.printTest();
       messenger.showSnackBar(const SnackBar(
-        content: Text('Prueba enviada a la impresora.'),
+        content: Text('Prueba enviada correctamente.'),
       ));
     } catch (e) {
       messenger.showSnackBar(SnackBar(
@@ -135,7 +135,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ip = _printerIpController.text.trim();
     if (ip.isEmpty) return;
 
-    // Guardamos la IP con SettingsService
     await SettingsService.instance.setPrinterIp(ip);
 
     if (mounted) {
@@ -155,40 +154,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // SECCIÓN: IP DEL SERVIDOR PC
-          _sectionTitle(Icons.router, 'Servidor de Impresión (PC)'),
-          _card(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Dirección IP de la PC donde corre el servidor de Python:',
-                  style: TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _printerIpController,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
-                    hintText: 'Ej: 192.168.101.6',
+          if (!_isAndroid) ...[
+            _sectionTitle(Icons.router, 'Servidor de Impresión (PC)'),
+            _card(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Dirección IP de la PC donde corre el servidor de Python:',
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
                   ),
-                ),
-                const SizedBox(height: 8),
-                ElevatedButton.icon(
-                  onPressed: _savePrinterIp,
-                  icon: const Icon(Icons.save),
-                  label: const Text('Guardar IP de Red'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.accent,
-                    foregroundColor: Colors.black,
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _printerIpController,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      hintText: 'Ej: 192.168.101.6',
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  ElevatedButton.icon(
+                    onPressed: _savePrinterIp,
+                    icon: const Icon(Icons.save),
+                    label: const Text('Guardar IP de Red'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.accent,
+                      foregroundColor: Colors.black,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 16),
-          _sectionTitle(Icons.print, 'Impresora (Local / Android)'),
+          _sectionTitle(
+              Icons.print,
+              _isWindows
+                  ? 'Impresora (Windows)'
+                  : 'Impresora Térmica (Android USB OTG)'),
           _card(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -196,68 +200,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Text(
                   _isWindows
                       ? 'Impresoras del sistema (PDF 58mm vía driver):'
-                      : 'Impresoras térmicas USB (conecta la impresora con tu cable OTG):',
+                      : 'Conecta la impresora térmica al teléfono mediante USB OTG:',
                   style: const TextStyle(color: Colors.white70, fontSize: 13),
                 ),
-                const SizedBox(height: 8),
-                if (_loadingPrinters)
-                  const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(12),
-                      child: CircularProgressIndicator(color: AppTheme.accent),
-                    ),
-                  )
-                else if (_printers.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Text(
-                      _isWindows
-                          ? 'No se encontraron impresoras instaladas.\n'
-                          'Instala el driver de tu impresora 58mm y vuelve a intentar.'
-                          : 'No se encontró ninguna impresora USB.\n'
-                          'Conecta la impresora con el cable OTG y toca "Buscar de nuevo".\n'
-                          'Si Android pide permiso para usar el dispositivo USB, acéptalo.',
-                      style: const TextStyle(color: Colors.white54, fontSize: 13),
-                    ),
-                  )
-                else
-                  ..._printers.map((p) {
-                    final pId = p.uniqueId.isNotEmpty
-                        ? p.uniqueId
-                        : '${p.vendorId ?? ''}:${p.productId ?? ''}:${p.name ?? ''}';
-                    final selected = _selectedId == pId;
-                    return ListTile(
-                      leading: Icon(
-                        selected ? Icons.check_circle : Icons.print,
-                        color: selected ? AppTheme.accent : Colors.white54,
+                const SizedBox(height: 12),
+                if (_isAndroid || _isWindows) ...[
+                  if (_loadingPrinters)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(12),
+                        child:
+                            CircularProgressIndicator(color: AppTheme.accent),
                       ),
-                      title: Text(p.name ?? 'Dispositivo USB', style: const TextStyle(color: Colors.white)),
-                      tileColor: selected
-                          ? AppTheme.accent.withValues(alpha: 0.1)
-                          : null,
-                      onTap: () => _selectPrinter(p),
-                    );
-                  }),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: _loadPrinters,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Buscar de nuevo'),
-                    ),
-                    ElevatedButton.icon(
-                      onPressed: _testPrint,
-                      icon: const Icon(Icons.receipt),
-                      label: const Text('Probar impresora'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.accent,
-                        foregroundColor: Colors.black,
+                    )
+                  else if (_printers.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text(
+                        _isAndroid
+                            ? 'No se detectó ninguna impresora USB. Conecta la impresora con un cable OTG y vuelve a buscar.'
+                            : 'No se encontraron impresoras instaladas. Instala el driver de tu impresora 58mm y vuelve a intentar.',
+                        style: const TextStyle(
+                            color: Colors.white54, fontSize: 13),
                       ),
-                    ),
-                  ],
+                    )
+                  else
+                    ..._printers.map((p) {
+                      final pId = p.uniqueId.isNotEmpty
+                          ? p.uniqueId
+                          : '${p.vendorId ?? ''}:${p.productId ?? ''}:${p.name ?? ''}';
+                      final selected = _selectedId == pId;
+                      return ListTile(
+                        leading: Icon(
+                          p.isConnected == true
+                              ? Icons.check_circle
+                              : selected
+                                  ? Icons.radio_button_checked
+                                  : Icons.print,
+                          color: p.isConnected == true || selected
+                              ? AppTheme.accent
+                              : Colors.white54,
+                        ),
+                        title: Text(p.name ?? 'Dispositivo USB',
+                            style: const TextStyle(color: Colors.white)),
+                        subtitle: Text(
+                          p.isConnected == true
+                              ? 'Conectada por USB'
+                              : selected
+                                  ? 'Seleccionada para imprimir'
+                                  : 'Impresora USB detectada',
+                          style: const TextStyle(
+                              color: Colors.white54, fontSize: 12),
+                        ),
+                        tileColor: selected
+                            ? AppTheme.accent.withValues(alpha: 0.1)
+                            : null,
+                        onTap: () => _selectPrinter(p),
+                      );
+                    }),
+                  const SizedBox(height: 8),
+                ],
+                if (_isAndroid || _isWindows) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _loadPrinters,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Buscar impresoras USB'),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: _testPrint,
+                  icon: const Icon(Icons.receipt),
+                  label: const Text('Probar impresora'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.accent,
+                    foregroundColor: Colors.black,
+                  ),
                 ),
               ],
             ),
@@ -300,8 +319,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _infoLine('Plataforma',
-                    _isWindows ? 'Windows (PDF por driver)' : 'Android (USB OTG ESC/POS)'),
+                _infoLine(
+                    'Plataforma',
+                    _isWindows
+                        ? 'Windows (PDF por driver)'
+                        : 'Android (USB OTG ESC/POS)'),
                 _infoLine('Base de datos', 'pos_karen.db (v10)'),
                 _infoLine('Formato papel', 'Térmico 58 mm'),
                 _infoLine('Monedas', 'Bs. productos / \$ combos'),
@@ -309,7 +331,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const Padding(
                     padding: EdgeInsets.only(top: 8),
                     child: Text(
-                      'Consejo: si la impresora no aparece, prueba otro cable OTG o revisa que la impresora esté encendida. Algunos Android muestran un aviso de permiso USB la primera vez.',
+                      'Conecta la impresora al teléfono con un adaptador USB OTG y selecciónala antes de imprimir.',
                       style: TextStyle(color: Colors.white38, fontSize: 12),
                     ),
                   ),
