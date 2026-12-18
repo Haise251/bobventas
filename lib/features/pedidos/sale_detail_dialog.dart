@@ -6,6 +6,7 @@ import 'package:bob_ventas/core/services/print/print_service.dart';
 import 'package:bob_ventas/core/theme/app_theme.dart';
 import 'package:bob_ventas/core/utils/formatters.dart';
 import 'editable_sale_dialog.dart';
+import '../../core/services/print/esc_pos_templates.dart';
 
 /// Detalle de un pedido con desglose Bs. / $ y acciones de
 /// edición y reimpresión.
