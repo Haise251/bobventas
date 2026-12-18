@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter_thermal_printer/flutter_thermal_printer.dart';
 import 'package:flutter_thermal_printer/utils/printer.dart';
+import 'package:flutter/services.dart';
 
 class ThermalUsbPrinter {
   ThermalUsbPrinter._();
   static final ThermalUsbPrinter instance = ThermalUsbPrinter._();
 
   final FlutterThermalPrinter _plugin = FlutterThermalPrinter.instance;
+  static const MethodChannel _usbPermissionChannel =
+      MethodChannel('com.bobburgers.ventas/usb_permission');
   StreamSubscription? _scanSub;
 
   final List<Printer> _devices = [];
@@ -49,6 +53,17 @@ class ThermalUsbPrinter {
 
   Future<bool> connect(Printer printer) async {
     try {
+      if (Platform.isAndroid) {
+        return await _usbPermissionChannel.invokeMethod<bool>(
+              'requestUsbPermission',
+              {
+                'vendorId': printer.vendorId,
+                'productId': printer.productId,
+              },
+            ) ??
+            false;
+      }
+
       // Intentamos cerrar cualquier estado previo colgado
       await _plugin.disconnect(printer);
       await Future.delayed(const Duration(milliseconds: 300));
